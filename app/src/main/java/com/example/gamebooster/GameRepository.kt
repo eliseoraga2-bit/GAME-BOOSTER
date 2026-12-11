@@ -9,44 +9,52 @@ data class GameApp(
     val packageName: String,
     val label: String,
     val icon: Drawable,
-    val isGameCategory: Boolean
+    val isGame: Boolean
 )
 
 class GameRepository(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("boost", Context.MODE_PRIVATE)
 
-    /** Apps con launcher; las de categoría "juego" salen primero. */
     fun loadApps(): List<GameApp> {
         val pm = context.packageManager
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return pm.queryIntentActivities(intent, 0)
-            .map { it.activityInfo.applicationInfo }
-            .filter { it.packageName != context.packageName }
-            .distinctBy { it.packageName }
-            .map {
+        val intent = Intent(Intent.ACTION_MAIN)
+        intent.addCategory(Intent.CATEGORY_LAUNCHER)
+        val result = ArrayList<GameApp>()
+        val seen = HashSet<String>()
+        for (resolve in pm.queryIntentActivities(intent, 0)) {
+            val info = resolve.activityInfo.applicationInfo
+            if (info.packageName == context.packageName) continue
+            if (!seen.add(info.packageName)) continue
+            result.add(
                 GameApp(
-                    packageName = it.packageName,
-                    label = it.loadLabel(pm).toString(),
-                    icon = it.loadIcon(pm),
-                    isGameCategory = it.category == ApplicationInfo.CATEGORY_GAME
+                    info.packageName,
+                    info.loadLabel(pm).toString(),
+                    info.loadIcon(pm),
+                    info.category == ApplicationInfo.CATEGORY_GAME
                 )
-            }
-            .sortedWith(compareByDescending<GameApp> { it.isGameCategory }.thenBy { it.label.lowercase() })
+            )
+        }
+        return result.sortedWith(
+            compareByDescending<GameApp> { it.isGame }.thenBy { it.label.lowercase() }
+        )
     }
 
-    fun boostedPackages(): Set<String> = prefs.getStringSet("games", emptySet()) ?: emptySet()
+    fun boostedPackages(): Set<String> {
+        return prefs.getStringSet("games", emptySet()) ?: emptySet()
+    }
 
     fun setBoosted(pkg: String, enabled: Boolean) {
-        val set = boostedPackages().toMutableSet()
+        val set = HashSet(boostedPackages())
         if (enabled) set.add(pkg) else set.remove(pkg)
         prefs.edit().putStringSet("games", set).apply()
     }
 
     fun launch(pkg: String) {
-        context.packageManager.getLaunchIntentForPackage(pkg)?.let {
-            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(it)
+        val intent = context.packageManager.getLaunchIntentForPackage(pkg)
+        if (intent != null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
         }
     }
 }

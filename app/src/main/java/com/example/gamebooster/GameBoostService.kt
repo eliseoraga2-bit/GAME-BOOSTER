@@ -1,6 +1,9 @@
 package com.example.gamebooster
 
-import android.app.*
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -29,41 +32,47 @@ class GameBoostService : Service() {
         super.onCreate()
         repo = GameRepository(this)
         dnd = DndController(this)
-        startForegroundCompat()
+        startAsForeground()
         handler.post(poll)
     }
 
     private fun checkForeground() {
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val now = System.currentTimeMillis()
-        val events = usm.queryEvents(now - 10_000, now)
-        val e = UsageEvents.Event()
+        val events = usm.queryEvents(now - 10000, now)
+        val event = UsageEvents.Event()
         var current = lastForeground
         while (events.hasNextEvent()) {
-            events.getNextEvent(e)
-            if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED) current = e.packageName
+            events.getNextEvent(event)
+            if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                current = event.packageName
+            }
         }
         if (current == lastForeground) return
         lastForeground = current
-        if (current != null && current in repo.boostedPackages()) dnd.enable() else dnd.restore()
+        if (current != null && repo.boostedPackages().contains(current)) {
+            dnd.enable()
+        } else {
+            dnd.restore()
+        }
     }
 
-    private fun startForegroundCompat() {
+    private fun startAsForeground() {
         val channelId = "boost"
-        val nm = getSystemService(NotificationManager::class.java)
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(
             NotificationChannel(channelId, "Game Booster", NotificationManager.IMPORTANCE_LOW)
         )
-        val notif = Notification.Builder(this, channelId)
+        val notification = Notification.Builder(this, channelId)
             .setContentTitle("Game Booster activo")
             .setContentText("Vigilando tus juegos")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(1, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
-            startForeground(1, notif)
+            startForeground(1, notification)
         }
     }
 

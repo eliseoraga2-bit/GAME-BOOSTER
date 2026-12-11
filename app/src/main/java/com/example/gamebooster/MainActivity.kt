@@ -1,109 +1,158 @@
 package com.example.gamebooster
 
+import android.Manifest
+import android.app.Activity
 import android.app.AppOpsManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleResumeEffect
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.BaseAdapter
+import android.widget.Button
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.Switch
+import android.widget.TextView
 
-class MainActivity : ComponentActivity() {
+class MainActivity : Activity() {
 
     private lateinit var repo: GameRepository
     private lateinit var dnd: DndController
+    private lateinit var btnDnd: Button
+    private lateinit var btnUsage: Button
+    private lateinit var btnStart: Button
 
-    private fun hasUsageAccess(): Boolean {
-        val ops = getSystemService(AppOpsManager::class.java)
-        return ops.unsafeCheckOpNoThrow(
-            AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName
-        ) == AppOpsManager.MODE_ALLOWED
-    }
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repo = GameRepository(this)
         dnd = DndController(this)
-        val apps = repo.loadApps()
 
-        setContent {
-            MaterialTheme {
-                Surface(Modifier.fillMaxSize()) {
-                    var dndOk by remember { mutableStateOf(dnd.hasAccess()) }
-                    var usageOk by remember { mutableStateOf(hasUsageAccess()) }
-                    var boosted by remember { mutableStateOf(repo.boostedPackages()) }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
 
-                    LifecycleResumeEffect(Unit) {
-                        dndOk = dnd.hasAccess(); usageOk = hasUsageAccess()
-                        onPauseOrDispose {}
-                    }
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.setPadding(dp(16), dp(16), dp(16), dp(16))
 
-                    Column(Modifier.padding(16.dp).statusBarsPadding()) {
-                        Text("Game Booster", style = MaterialTheme.typography.headlineSmall)
-                        Spacer(Modifier.height(8.dp))
+        val title = TextView(this)
+        title.text = "Game Booster"
+        title.textSize = 22f
+        root.addView(title)
 
-                        if (!dndOk) OutlinedButton(onClick = { startActivity(dnd.settingsIntent()) }) {
-                            Text("1. Permitir control de No molestar")
-                        }
-                        if (!usageOk) OutlinedButton(onClick = {
-                            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                        }) { Text("2. Permitir acceso de uso") }
+        btnDnd = Button(this)
+        btnDnd.text = "1. Permitir control de No molestar"
+        btnDnd.setOnClickListener { startActivity(dnd.settingsIntent()) }
+        root.addView(btnDnd)
 
-                        Button(
-                            enabled = dndOk && usageOk,
-                            onClick = {
-                                startForegroundService(Intent(this@MainActivity, GameBoostService::class.java))
-                            }
-                        ) { Text("Activar modo juego automático") }
-                        TextButton(onClick = {
-                            stopService(Intent(this@MainActivity, GameBoostService::class.java))
-                        }) { Text("Desactivar") }
+        btnUsage = Button(this)
+        btnUsage.text = "2. Permitir acceso de uso"
+        btnUsage.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+        }
+        root.addView(btnUsage)
 
-                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                        Text("Marca los juegos con el interruptor", style = MaterialTheme.typography.labelLarge)
+        btnStart = Button(this)
+        btnStart.text = "Activar modo juego automático"
+        btnStart.setOnClickListener {
+            startForegroundService(Intent(this, GameBoostService::class.java))
+        }
+        root.addView(btnStart)
 
-                        LazyColumn {
-                            items(apps, key = { it.packageName }) { app ->
-                                Row(
-                                    Modifier.fillMaxWidth()
-                                        .clickable { repo.launch(app.packageName) }
-                                        .padding(vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Image(
-                                        bitmap = app.icon.toBitmap(96, 96).asImageBitmap(),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(44.dp)
-                                    )
-                                    Spacer(Modifier.width(12.dp))
-                                    Text(app.label, Modifier.weight(1f))
-                                    Switch(
-                                        checked = app.packageName in boosted,
-                                        onCheckedChange = {
-                                            repo.setBoosted(app.packageName, it)
-                                            boosted = repo.boostedPackages()
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+        val btnStop = Button(this)
+        btnStop.text = "Desactivar"
+        btnStop.setOnClickListener {
+            stopService(Intent(this, GameBoostService::class.java))
+        }
+        root.addView(btnStop)
+
+        val hint = TextView(this)
+        hint.text = "Marca con el interruptor tus juegos. Toca uno para abrirlo."
+        hint.setPadding(0, dp(12), 0, dp(4))
+        root.addView(hint)
+
+        val list = ListView(this)
+        list.adapter = AppAdapter(repo.loadApps())
+        root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        setContentView(root)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val dndOk = dnd.hasAccess()
+        val usageOk = hasUsageAccess()
+        btnDnd.visibility = if (dndOk) View.GONE else View.VISIBLE
+        btnUsage.visibility = if (usageOk) View.GONE else View.VISIBLE
+        btnStart.isEnabled = dndOk && usageOk
+    }
+
+    private fun hasUsageAccess(): Boolean {
+        val ops = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val mode = if (Build.VERSION.SDK_INT >= 29) {
+            ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
+        } else {
+            @Suppress("DEPRECATION")
+            ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
+        }
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    private fun buildRow(): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(0, dp(8), 0, dp(8))
+
+        val icon = ImageView(this)
+        icon.layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+
+        val label = TextView(this)
+        label.textSize = 16f
+        val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        lp.leftMargin = dp(12)
+        label.layoutParams = lp
+
+        val sw = Switch(this)
+
+        row.addView(icon)
+        row.addView(label)
+        row.addView(sw)
+        return row
+    }
+
+    private inner class AppAdapter(private val apps: List<GameApp>) : BaseAdapter() {
+        override fun getCount(): Int = apps.size
+        override fun getItem(position: Int): Any = apps[position]
+        override fun getItemId(position: Int): Long = position.toLong()
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+            val app = apps[position]
+            val row = (convertView as? LinearLayout) ?: buildRow()
+            val icon = row.getChildAt(0) as ImageView
+            val label = row.getChildAt(1) as TextView
+            val sw = row.getChildAt(2) as Switch
+
+            icon.setImageDrawable(app.icon)
+            label.text = app.label
+            sw.setOnCheckedChangeListener(null)
+            sw.isChecked = repo.boostedPackages().contains(app.packageName)
+            sw.setOnCheckedChangeListener { _, checked ->
+                repo.setBoosted(app.packageName, checked)
             }
+            row.setOnClickListener { repo.launch(app.packageName) }
+            return row
         }
     }
 }

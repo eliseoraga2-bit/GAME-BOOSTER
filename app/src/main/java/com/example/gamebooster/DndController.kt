@@ -5,17 +5,17 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 
-class DndController(private val context: Context) {
+class DndController(context: Context) {
 
-    private val nm = context.getSystemService(NotificationManager::class.java)
+    private val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val prefs = context.getSharedPreferences("boost", Context.MODE_PRIVATE)
 
-    fun hasAccess() = nm.isNotificationPolicyAccessGranted
+    fun hasAccess(): Boolean = nm.isNotificationPolicyAccessGranted
 
-    fun settingsIntent() = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun settingsIntent(): Intent {
+        return Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+    }
 
-    /** Activa solo alarmas/prioridad y guarda el filtro anterior para restaurarlo. */
     fun enable() {
         if (!hasAccess() || prefs.contains("prev_filter")) return
         prefs.edit().putInt("prev_filter", nm.currentInterruptionFilter).apply()
